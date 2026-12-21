@@ -1,0 +1,6 @@
+allure-pytest>=2.13
+faker>=30.0
+pydantic[email]>=2.9
+pytest>=8.3
+requests>=2.32
+ruff>=0.6

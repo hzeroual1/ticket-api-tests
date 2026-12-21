@@ -1,0 +1,73 @@
+name: Reusable API tests
+
+# Other repos call this to run the suite against an environment that is already running,
+# for example the dev stage on AWS in project 2:
+#
+#   jobs:
+#     api-tests:
+#       needs: deploy-dev
+#       uses: <owner>/ticket-api-tests/.github/workflows/api-tests.yml@main
+#       with:
+#         base_url: ${{ needs.deploy-dev.outputs.api_url }}
+#       secrets:
+#         api_key: ${{ secrets.DEV_API_KEY }}
+#
+# The calling job fails when a test fails, so it can gate the next deployment stage.
+
+on:
+  workflow_call:
+    inputs:
+      base_url:
+        description: "Base URL of the API under test, without trailing slash"
+        required: true
+        type: string
+      tests_ref:
+        description: "ticket-api-tests branch, tag or commit to run"
+        required: false
+        type: string
+        default: main
+      pytest_args:
+        description: "Extra pytest arguments, e.g. -m smoke"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      api_key:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/ticket-api-tests
+          ref: ${{ inputs.tests_ref }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run tests
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          API_KEY: ${{ secrets.api_key }}
+          PYTEST_ARGS: ${{ inputs.pytest_args }}
+        run: pytest --alluredir=allure-results $PYTEST_ARGS
+
+      - name: Build Allure report
+        if: ${{ !cancelled() }}
+        run: npx --yes allure@3.34.1 generate allure-results --output allure-report --name "Ticket API tests"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: allure-report-${{ github.run_attempt }}
+          path: allure-report

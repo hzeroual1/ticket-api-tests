@@ -1,0 +1,101 @@
+name: API tests
+
+# Starts the Ticket API from the ticket-api repo inside the runner, runs the full suite
+# against it, and publishes the Allure report to GitHub Pages on every push to main.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      api_ref:
+        description: "ticket-api branch, tag or commit to test"
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  API_KEY: ci-test-key
+  BASE_URL: http://127.0.0.1:8000
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install ruff
+      - run: ruff check . && ruff format --check .
+
+  api-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check out the API under test
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/ticket-api
+          ref: ${{ inputs.api_ref || vars.TICKET_API_REF || 'main' }}
+          path: sut
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install
+        run: |
+          pip install ./sut
+          pip install -r requirements.txt
+
+      - name: Start the API
+        run: |
+          TICKET_API_KEYS="$API_KEY" nohup uvicorn ticket_api.main:app --port 8000 > api.log 2>&1 &
+
+      - name: Run tests
+        run: pytest --alluredir=allure-results --junitxml=junit.xml
+
+      - name: Build Allure report
+        if: ${{ !cancelled() }}
+        run: npx --yes allure@3.34.1 generate allure-results --output allure-report --name "Ticket API tests"
+
+      - name: Upload report and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: |
+            allure-report
+            junit.xml
+            api.log
+
+      - name: Upload Pages artifact
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: allure-report
+
+  publish-report:
+    needs: api-tests
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

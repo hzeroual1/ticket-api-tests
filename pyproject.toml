@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "smoke: fast checks that the API is up and the main flow works",
+    "contract: response shapes match the published schema",
+    "negative: invalid input, missing auth and business-rule violations",
+    "concurrency: parallel requests against shared state",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
